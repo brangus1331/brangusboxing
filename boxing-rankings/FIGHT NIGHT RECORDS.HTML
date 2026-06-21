@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>FIGHT NIGHT FOREVER</title>
+    <style>
+        body {
+            background:#0b0000;
+            color:#fff;
+            font-family:Arial, sans-serif;
+        }
+        .tabs {
+            display:flex;
+            gap:10px;
+            margin-bottom:20px;
+        }
+        .tab {
+            padding:10px 15px;
+            background:#330000;
+            cursor:pointer;
+            border:1px solid #660000;
+        }
+        .tab.active {
+            background:#660000;
+        }
+        .panel {
+            display:none;
+        }
+        .panel.active {
+            display:block;
+        }
+        table {
+            width:100%;
+            border-collapse:collapse;
+            margin-top:10px;
+        }
+        th, td {
+            border:1px solid #660000;
+            padding:6px;
+            text-align:left;
+        }
+        .winner {
+            color:#00ff00;
+            font-weight:bold;
+        }
+        .loser {
+            color:#ff4444;
+            font-weight:bold;
+        }
+        .fight-row {
+            border:1px solid #660000;
+            padding:10px;
+            margin-bottom:10px;
+        }
+        button {
+            background:#660000;
+            color:#fff;
+            border:none;
+            padding:6px 10px;
+            cursor:pointer;
+            margin-right:5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab(0)">RANKINGS</div>
+        <div class="tab" onclick="switchTab(1)">HISTORY</div>
+        <div class="tab" onclick="switchTab(2)">FIGHT CARD</div>
+        <div class="tab" onclick="switchTab(3)">FIGHTERS</div>
+    </div>
+
+    <!-- PANEL 0: RANKINGS -->
+    <div id="panel0" class="panel active">
+        <h1>Rankings</h1>
+   <!-- CHAMPION BELT BANNER -->
+    <div id="championBanner" style="margin-bottom:25px;text-align:center;"></div>
+<div style="margin-bottom:15px;">
+    <button onclick="saveUniverseToLocal()" style="background:#555;">Save</button>
+    <button onclick="loadUniverseFromLocal()" style="background:#555;">Load</button>
+</div>
+
+        <button onclick="clearHistory()">Clear History & Reset Universe</button>
+        <table id="rankingsTable">
+            <thead>
+                <tr>
+                    <th>Rank</th>
+                    <th>Fighter</th>
+                    <th>Wins</th>
+                    <th>Losses</th>
+                    <th>Draws</th>
+                    <th>Rating</th>
+            </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <!-- PANEL 1: HISTORY -->
+    <div id="panel1" class="panel">
+        <h1>Match History</h1>
+        <div id="historyContainer">No matches yet.</div>
+    </div>
+
+    <!-- PANEL 2: FIGHT CARD -->
+    <div id="panel2" class="panel">
+        <h1>Fight Card (Up to 15 Fights)</h1>
+
+        <button onclick="addFightToCard()">Add Fight</button>
+        <button onclick="generateRandomCard()">Generate Random Card</button>
+        <button onclick="clearCard()">Clear Card</button>
+        <button onclick="simulateCard()">Simulate Card</button>
+
+        <div id="cardContainer"></div>
+
+        <h2>Card Results</h2>
+        <div id="cardResults">No card simulated yet.</div>
+    </div>
+
+    <!-- PANEL 3: FIGHTER PROFILES -->
+    <div id="panel3" class="panel">
+        <h1>Fighter Profiles</h1>
+
+        <select id="fighterSelect" onchange="renderFighterProfile()">
+            <!-- Populated by JS -->
+        </select>
+
+        <div id="fighterProfileContainer" style="margin-top:20px;"></div>
+    </div>
+
+    <!-- POSTER MODAL -->
+    <div id="posterModal" style="
+        display:none;
+        position:fixed;
+        top:0; left:0;
+        width:100%; height:100%;
+        background:rgba(0,0,0,0.85);
+        justify-content:center;
+        align-items:center;
+        z-index:9999;
+    ">
+        <div id="posterContent" style="
+            background:#1a0000;
+            border:3px solid #660000;
+            padding:20px;
+            width:420px;
+            text-align:center;
+            color:#fff;
+            position:relative;
+        ">
+            <button onclick="closePoster()" style="
+                position:absolute;
+                top:10px; right:10px;
+                background:#660000;
+                color:#fff;
+                border:none;
+                padding:6px 10px;
+                cursor:pointer;
+            ">X</button>
+
+            <div id="posterInner"></div>
+        </div>
+    </div>
+
+    <script>// ROSTER WITH TEMP IMAGES
+const fighters = [
+    "Muhammad Ali","Daniel Dubois","George Foreman","Joe Frazier","Lennox Lewis",
+    "Oleksandr Usyk","Francis Ngannou","Vitalii Klitschko","Wladimir Klitschko",
+    "Zhilei Zhang","Evander Holyfield","Sonny Liston","Andy Ruiz","Jack Johnson",
+    "Rocky Marciano","Joe Louis","Jack Dempsey","Floyd Patterson","Adonis Creed",
+    "Deontay Wilder","Anthony Joshua","Kobe Nichols","James Toney","Jai Opetai",
+    "Reggie Stewart","Dwight Cooper","Moses Itauma","Tyson Fury","Mike Tyson"
+].map((name, i) => ({
+    id: i + 1,
+    name,
+    wins: 0,
+    losses: 0,
+    draws: 0,
+    elo: 1500,
+    img: `temp/${name.toLowerCase().replace(/ /g, "_")}.png`
+}));
+
+let history = [];
+let card = [];
+
+const belt = {
+    championId: null,
+    history: []
+};
+
+// TAB SWITCHING
+function switchTab(i) {
+    document.querySelectorAll(".tab").forEach((t, idx) =>
+        t.classList.toggle("active", idx === i)
+    );
+    document.querySelectorAll(".panel").forEach((p, idx) =>
+        p.classList.toggle("active", idx === i)
+    );
+}
+
+// UTIL
+function getF(id) { return fighters.find(f => f.id === id); }
+
+function fighterOptions(selectedId) {
+    return fighters.map(f =>
+        `<option value="${f.id}" ${f.id === selectedId ? "selected" : ""}>${f.name}</option>`
+    ).join("");
+}
+
+function methodOptions(selected) {
+    const methods = ["KO","TKO","UD","SD","MD","DQ"];
+    return methods.map(m =>
+        `<option value="${m}" ${m === selected ? "selected" : ""}>${m}</option>`
+    ).join("");
+}
+
+function roundOptions(selected) {
+    return Array.from({length:12}, (_, i) => i + 1)
+        .map(r => `<option value="${r}" ${r === selected ? "selected" : ""}>${r}</option>`)
+        .join("");
+}
+// CHAMPION BELT BANNER
+function renderChampionBanner() {
+    const banner = document.getElementById("championBanner");
+    if (!banner) return;
+
+    if (!belt.championId) {
+        banner.innerHTML = `
+            <div style="
+                display:inline-block;
+                padding:25px 60px;
+                background: radial-gradient(circle, #d4af37, #8a6f1f);
+                border-radius:60px;
+                color:white; font-size:24px; font-weight:bold;
+                text-shadow:2px 2px 4px black;
+            ">
+                WORLD HEAVYWEIGHT CHAMPION: VACANT
+            </div>
+        `;
+        return;
+    }
+
+    const champ = getF(belt.championId);
+
+    banner.innerHTML = `
+        <div style="
+            display:inline-block;
+            padding:30px 70px;
+            background: radial-gradient(circle, #ffd700, #8a6f1f);
+            border-radius:70px;
+            color:white; font-size:32px; font-weight:bold;
+            text-shadow:3px 3px 6px black;
+            position:relative;
+        ">
+            ${champ.name}
+            <div style="font-size:18px;opacity:0.9;">WORLD HEAVYWEIGHT CHAMPION</div>
+        </div>
+    `;
+}
+
+// RANKINGS
+function updateRankings() {
+    const tbody = document.querySelector("#rankingsTable tbody");
+    tbody.innerHTML = "";
+
+    [...fighters].sort((a, b) => b.elo - a.elo).forEach((f, i) => {
+        tbody.innerHTML += `
+    <td>${i + 1}</td>
+    <td>${f.name} ${belt.championId === f.id ? "🏆" : ""}</td>
+    <td>${f.wins}</td>
+    <td>${f.losses}</td>
+    <td>${f.draws}</td>
+    <td>${f.elo}</td>
+`;
+    });
+}
+
+// HISTORY
+function updateHistory() {
+    const container = document.getElementById("historyContainer");
+
+    if (history.length === 0) {
+        container.innerHTML = "No matches yet.";
+        return;
+    }
+
+    container.innerHTML = `
+        <table>
+            <thead>
+                <tr>
+                    <th>Fighter 1</th>
+                    <th>Fighter 2</th>
+                    <th>Winner</th>
+                    <th>Method</th>
+                    <th>Round</th>
+                    <th>Edit</th>
+                    <th>Delete</th>
+                    <th>Title?</th>
+                </tr>
+            </thead>
+            <tbody>
+                 ${history.map((h, index) => `
+        <tr>
+            <td>${h.f1}</td>
+            <td>${h.f2}</td>
+            <td>${h.winner}</td>
+            <td>${h.method}</td>
+            <td>${h.round}</td>
+            <td>${h.title ? "🏆" : ""}</td>
+            <td>
+                <button onclick="editHistoryFight(${index})" style="background:#444;">Edit</button>
+            </td>
+            <td>
+                <button onclick="deleteHistoryFight(${index})" style="background:#900;">Delete</button>
+            </td>
+        </tr>
+    `).join("")}
+            </tbody>
+        </table>
+    `;
+}
+function addFightToCard() {
+    if (card.length >= 15) return;
+    card.unshift({
+        f1: fighters[0].id,
+        f2: fighters[1].id,
+        winner: null,
+        method: "KO",
+        round: 1,
+        title: false
+    });
+    renderCard();
+}
+
+function clearCard() {
+    card = [];
+    renderCard();
+    document.getElementById("cardResults").innerText = "No card simulated yet.";
+}
+
+function generateRandomCard() {
+    card = [];
+    const methods = ["KO","TKO","UD","SD","MD","DQ"];
+
+    for (let i = 0; i < 10; i++) {
+        const f1 = fighters[Math.floor(Math.random() * fighters.length)].id;
+        let f2 = fighters[Math.floor(Math.random() * fighters.length)].id;
+        while (f2 === f1) f2 = fighters[Math.floor(Math.random() * fighters.length)].id;
+
+        card.push({
+            f1, f2,
+            winner: null,
+            method: methods[Math.floor(Math.random() * methods.length)],
+            round: Math.floor(Math.random() * 12) + 1,
+            title: i === 0
+        });
+    }
+    renderCard();
+}
+
+function renderCard() {
+    const container = document.getElementById("cardContainer");
+    container.innerHTML = "";
+
+    card.forEach((fight, i) => {
+        container.innerHTML += `
+            <div class="fight-row">
+                <strong>Fight ${i + 1}</strong><br>
+
+                Fighter 1:
+                <select onchange="card[${i}].f1=parseInt(this.value); card[${i}].winner=null; renderCard();">
+                    ${fighterOptions(fight.f1)}
+                </select><br>
+
+                Fighter 2:
+                <select onchange="card[${i}].f2=parseInt(this.value); card[${i}].winner=null; renderCard();">
+                    ${fighterOptions(fight.f2)}
+                </select><br>
+
+                Winner:
+                <select onchange="updateFightWinner(${i}, this.value)">
+                    <option value="">-- Select Result --</option>
+                    <option value="${fight.f1}" ${fight.winner === fight.f1 ? "selected" : ""}>${getF(fight.f1).name}</option>
+                    <option value="${fight.f2}" ${fight.winner === fight.f2 ? "selected" : ""}>${getF(fight.f2).name}</option>
+                    <option value="draw" ${fight.winner === "draw" ? "selected" : ""}>Draw</option>
+                </select><br>
+
+                Method:
+                <select onchange="card[${i}].method=this.value">${methodOptions(fight.method)}</select><br>
+
+                Round:
+                <select onchange="card[${i}].round=parseInt(this.value)">${roundOptions(fight.round)}</select><br><br>
+
+                <label>
+                    <input type="checkbox" onchange="card[${i}].title=this.checked" ${fight.title ? "checked" : ""}>
+                    Title Fight
+                </label>
+            </div>
+        `;
+    });
+}
+
+function updateFightWinner(index, value) {
+    if (value === "draw") card[index].winner = "draw";
+    else if (value === "") card[index].winner = null;
+    else card[index].winner = parseInt(value);
+}
+function simulateCard() {
+    if (card.length === 0) {
+        document.getElementById("cardResults").innerText = "No fights on card.";
+        return;
+    }
+
+    let resultsHtml = "<ul>";
+
+    card.forEach(fight => {
+        const f1 = getF(fight.f1);
+        const f2 = getF(fight.f2);
+
+        if (!fight.winner) {
+            resultsHtml += `<li>${f1.name} vs ${f2.name} has no result selected.</li>`;
+            return;
+        }
+
+        if (fight.winner === "draw") {
+    f1.draws++;
+    f2.draws++;
+
+    history.push({
+        f1: f1.name,
+        f2: f2.name,
+        winner: "Draw",
+        method: "N/A",
+        round: "N/A",
+        title: fight.title
+    });
+
+    resultsHtml += `<li>${f1.name} vs ${f2.name} ends in a DRAW</li>`;
+    return;
+} else {
+            const winner = getF(fight.winner);
+            const loser = winner.id === f1.id ? f2 : f1;
+
+            winner.wins++;
+            loser.losses++;
+
+            const k = 32;
+            const expected = 1 / (1 + Math.pow(10, (loser.elo - winner.elo) / 400));
+            winner.elo = Math.round(winner.elo + k * (1 - expected));
+            loser.elo = Math.round(loser.elo + k * (0 - (1 - expected)));
+
+            if (fight.title) belt.championId = winner.id;
+
+            history.push({
+                f1: f1.name,
+                f2: f2.name,
+                winner: winner.name,
+                method: fight.method,
+                round: fight.round,
+                title: fight.title
+            });
+
+            resultsHtml += `<li>${winner.name} def. ${loser.name} (${fight.method}, R${fight.round})</li>`;
+        }
+    });
+
+    resultsHtml += "</ul>";
+    document.getElementById("cardResults").innerHTML = resultsHtml;
+
+    updateRankings();
+    updateHistory();
+    renderChampionBanner();
+    saveUniverseToLocal();
+}
+function renderFighterDropdown() {
+    const select = document.getElementById("fighterSelect");
+    select.innerHTML = fighters.map(f => `<option value="${f.id}">${f.name}</option>`).join("");
+    renderFighterProfile();
+}
+
+function renderFighterProfile() {
+    const id = parseInt(document.getElementById("fighterSelect").value);
+    const f = getF(id);
+    const container = document.getElementById("fighterProfileContainer");
+
+    const personal = history.filter(h => h.f1 === f.name || h.f2 === f.name);
+
+    container.innerHTML = `
+        <h2>${f.name}</h2>
+        <p><strong>Record:</strong> ${f.wins}-${f.losses}-${f.draws}</p>
+        <p><strong>Rating:</strong> ${f.elo}</p>
+        <p><strong>Champion:</strong> ${belt.championId === f.id ? "🏆 Yes" : "No"}</p>
+
+        <h3>Fight History</h3>
+        ${
+            personal.length === 0
+            ? "<p>No fights yet.</p>"
+            : `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Opponent</th>
+                            <th>Result</th>
+                            <th>Method</th>
+                            <th>Round</th>
+                            <th>Title?</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${personal.map(h => {
+                            const opponent = h.f1 === f.name ? h.f2 : h.f1;
+                            let result =
+                                h.winner === "Draw" ? "DRAW" :
+                                h.winner === f.name ? "WIN" : "LOSS";
+
+                            return `
+                                <tr>
+                                    <td>${opponent}</td>
+                                    <td>${result}</td>
+                                    <td>${h.method}</td>
+                                    <td>${h.round}</td>
+                                    <td>${h.title ? "🏆" : ""}</td>
+                                </tr>
+                            `;
+                        }).join("")}
+                    </tbody>
+                </table>
+            `
+        }
+    `;
+}
+
+function openPoster(index) {
+    const fight = card[index];
+    const f1 = getF(fight.f1);
+    const f2 = getF(fight.f2);
+
+    let resultLine = `Method: ${fight.method} • Round ${fight.round}`;
+    if (fight.winner) {
+        if (fight.winner === "draw") resultLine = `Result: DRAW (${fight.method}, R${fight.round})`;
+        else resultLine = `Winner: ${getF(fight.winner).name} (${fight.method}, R${fight.round})`;
+    }
+
+    document.getElementById("posterInner").innerHTML = `
+        <h2>UNIVERSE FIGHT NIGHT</h2>
+        <p>${new Date().toLocaleDateString()}</p>
+
+        ${fight.title ? "<div style='color:#ffcc00;font-size:20px;'>🏆 WORLD HEAVYWEIGHT CHAMPIONSHIP</div>" : ""}
+
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="text-align:center;">
+                <img src="${f1.img}" style="width:150px;height:150px;object-fit:cover;border:2px solid #660000;">
+                <p>${f1.name}</p>
+            </div>
+
+            <div style="font-size:32px;font-weight:bold;">VS</div>
+
+            <div style="text-align:center;">
+                <img src="${f2.img}" style="width:150px;height:150px;object-fit:cover;border:2px solid #660000;">
+                <p>${f2.name}</p>
+            </div>
+        </div>
+
+        <p style="margin-top:20px;font-size:18px;">${resultLine}</p>
+    `;
+
+    document.getElementById("posterModal").style.display = "flex";
+}
+
+function closePoster() {
+    document.getElementById("posterModal").style.display = "none";
+}
+
+function saveUniverseToLocal() {
+    localStorage.setItem("universeSave", JSON.stringify({ fighters, history, belt }));
+}
+
+function loadUniverseFromLocal() {
+    const raw = localStorage.getItem("universeSave");
+    if (!raw) return;
+
+    try {
+        const data = JSON.parse(raw);
+
+        if (data.fighters) {
+            data.fighters.forEach(saved => {
+                const f = getF(saved.id);
+                if (f) {
+                    f.wins = saved.wins ?? 0;
+                    f.losses = saved.losses ?? 0;
+                    f.draws = saved.draws ?? 0;
+                    f.elo = saved.elo ?? 1500;
+                    f.img = saved.img ?? f.img;
+                }
+            });
+        }
+
+        history = data.history || [];
+        belt.championId = data.belt?.championId ?? null;
+        belt.history = data.belt?.history || [];
+
+    } catch (e) {
+        console.error("Failed to load universe:", e);
+    }
+}
+
+// INIT
+document.addEventListener("DOMContentLoaded", () => {
+    loadUniverseFromLocal();
+    updateRankings();
+    updateHistory();
+    renderFighterDropdown();
+    renderCard();
+    renderChampionBanner();
+});
+
+function deleteHistoryFight(index) {
+    const h = history[index];
+    if (!h) return;
+
+    if (!confirm("Delete this fight AND undo all stats?")) return;
+
+    const f1 = fighters.find(f => f.name === h.f1);
+    const f2 = fighters.find(f => f.name === h.f2);
+
+    // --- UNDO RESULT ---
+    if (h.winner === "Draw") {
+        f1.draws = Math.max(0, f1.draws - 1);
+        f2.draws = Math.max(0, f2.draws - 1);
+    } else {
+        const winner = fighters.find(f => f.name === h.winner);
+        const loser = winner.id === f1.id ? f2 : f1;
+
+        winner.wins = Math.max(0, winner.wins - 1);
+        loser.losses = Math.max(0, loser.losses - 1);
+
+        // --- UNDO ELO ---
+        const k = 32;
+        const expected = 1 / (1 + Math.pow(10, (loser.elo - winner.elo) / 400));
+
+        // Reverse the ELO change
+        winner.elo = Math.round(winner.elo - k * (1 - expected));
+        loser.elo = Math.round(loser.elo + k * (1 - expected));
+    }
+
+    // --- UNDO TITLE CHANGE ---
+    if (h.title) {
+        // If this fight crowned a champion, we must revert
+        // Easiest safe method: recalc champion from all remaining history
+        belt.championId = null;
+
+        history.forEach(f => {
+            if (f.title && f.winner !== "Draw") {
+                const champ = fighters.find(x => x.name === f.winner);
+                if (champ) belt.championId = champ.id;
+            }
+        });
+    }
+
+    // --- REMOVE THE FIGHT ---
+    history.splice(index, 1);
+
+    // --- UPDATE UI ---
+    updateRankings();
+    updateHistory();
+    renderChampionBanner();
+    saveUniverseToLocal();
+}
+let editIndex = null;
+
+function editHistoryFight(index) {
+    editIndex = index;
+    const h = history[index];
+
+    const f1 = fighters.find(f => f.name === h.f1);
+    const f2 = fighters.find(f => f.name === h.f2);
+
+    const content = document.getElementById("editFightContent");
+
+    content.innerHTML = `
+        <p><strong>${h.f1}</strong> vs <strong>${h.f2}</strong></p>
+
+        Winner:<br>
+        <select id="editWinner">
+            <option value="${f1.name}" ${h.winner === f1.name ? "selected" : ""}>${f1.name}</option>
+            <option value="${f2.name}" ${h.winner === f2.name ? "selected" : ""}>${f2.name}</option>
+            <option value="Draw" ${h.winner === "Draw" ? "selected" : ""}>Draw</option>
+        </select><br><br>
+
+        Method:<br>
+        <select id="editMethod">
+            <option value="KO" ${h.method === "KO" ? "selected" : ""}>KO</option>
+            <option value="TKO" ${h.method === "TKO" ? "selected" : ""}>TKO</option>
+            <option value="UD" ${h.method === "UD" ? "selected" : ""}>UD</option>
+            <option value="SD" ${h.method === "SD" ? "selected" : ""}>SD</option>
+            <option value="MD" ${h.method === "MD" ? "selected" : ""}>MD</option>
+            <option value="DQ" ${h.method === "DQ" ? "selected" : ""}>DQ</option>
+        </select><br><br>
+
+        Round:<br>
+        <select id="editRound">
+            ${Array.from({length:12}, (_, i) => i + 1)
+                .map(r => `<option value="${r}" ${h.round == r ? "selected" : ""}>${r}</option>`)
+                .join("")}
+        </select><br><br>
+
+        <label>
+            <input type="checkbox" id="editTitle" ${h.title ? "checked" : ""}>
+            Title Fight
+        </label>
+    `;
+
+    document.getElementById("editFightModal").style.display = "flex";
+}
+
+function closeEditFight() {
+    document.getElementById("editFightModal").style.display = "none";
+}
+
+function saveEditedFight() {
+    const h = history[editIndex];
+
+    // Undo old fight first
+    deleteHistoryFight(editIndex, true); // true = silent mode
+
+    // Build new fight object
+    const newFight = {
+        f1: h.f1,
+        f2: h.f2,
+        winner: document.getElementById("editWinner").value,
+        method: document.getElementById("editMethod").value,
+        round: parseInt(document.getElementById("editRound").value),
+        title: document.getElementById("editTitle").checked
+    };
+
+    // Apply new fight
+    applyFightToUniverse(newFight);
+
+    // Insert back into history at same index
+    history.splice(editIndex, 0, newFight);
+
+    // Update UI
+    updateRankings();
+    updateHistory();
+    renderChampionBanner();
+    saveUniverseToLocal();
+
+    closeEditFight();
+}
+function applyFightToUniverse(fight) {
+    const f1 = fighters.find(f => f.name === fight.f1);
+    const f2 = fighters.find(f => f.name === fight.f2);
+
+    if (fight.winner === "Draw") {
+        f1.draws++;
+        f2.draws++;
+        return;
+    }
+
+    const winner = fighters.find(f => f.name === fight.winner);
+    const loser = winner.id === f1.id ? f2 : f1;
+
+    winner.wins++;
+    loser.losses++;
+
+    const k = 32;
+    const expected = 1 / (1 + Math.pow(10, (loser.elo - winner.elo) / 400));
+
+    winner.elo = Math.round(winner.elo + k * (1 - expected));
+    loser.elo = Math.round(loser.elo + k * (0 - (1 - expected)));
+
+    if (fight.title) belt.championId = winner.id;
+}
+function deleteHistoryFight(index, silent = false) {
+    const h = history[index];
+    if (!h) return;
+
+    if (!silent && !confirm("Delete this fight AND undo all stats?")) return;
+
+    const f1 = fighters.find(f => f.name === h.f1);
+    const f2 = fighters.find(f => f.name === h.f2);
+
+    // Undo result
+    if (h.winner === "Draw") {
+        f1.draws = Math.max(0, f1.draws - 1);
+        f2.draws = Math.max(0, f2.draws - 1);
+    } else {
+        const winner = fighters.find(f => f.name === h.winner);
+        const loser = winner.id === f1.id ? f2 : f1;
+
+        winner.wins = Math.max(0, winner.wins - 1);
+        loser.losses = Math.max(0, loser.losses - 1);
+
+        const k = 32;
+        const expected = 1 / (1 + Math.pow(10, (loser.elo - winner.elo) / 400));
+
+        winner.elo = Math.round(winner.elo - k * (1 - expected));
+        loser.elo = Math.round(loser.elo + k * (1 - expected));
+    }
+
+    // Rebuild champion lineage
+    belt.championId = null;
+    history.forEach(f => {
+        if (f.title && f.winner !== "Draw") {
+            const champ = fighters.find(x => x.name === f.winner);
+            if (champ) belt.championId = champ.id;
+        }
+    });
+
+    history.splice(index, 1);
+
+    if (!silent) {
+        updateRankings();
+        updateHistory();
+        renderChampionBanner();
+        saveUniverseToLocal();
+    }
+}
+function loadUniverseFromLocal() {
+    const raw = localStorage.getItem("universeSave");
+    if (!raw) return;
+
+    try {
+        const data = JSON.parse(raw);
+
+        if (data.fighters) {
+            data.fighters.forEach(saved => {
+                const f = getF(saved.id);
+                if (f) {
+                    f.wins = saved.wins ?? 0;
+                    f.losses = saved.losses ?? 0;
+                    f.draws = saved.draws ?? 0;
+                    f.elo = saved.elo ?? 1500;
+
+                    // FIX: Only overwrite img if it exists
+                    if (saved.img) {
+                        f.img = saved.img;
+                    }
+                }
+            });
+        }
+
+        history = data.history || [];
+        belt.championId = data.belt?.championId ?? null;
+        belt.history = data.belt?.history || [];
+
+    } catch (e) {
+        console.error("Failed to load universe:", e);
+    }
+}
+</script>
+
+<div id="editFightModal" style="
+    display:none;
+    position:fixed;
+    top:0; left:0;
+    width:100%; height:100%;
+    background:rgba(0,0,0,0.85);
+    justify-content:center;
+    align-items:center;
+    z-index:9999;
+">
+    <div style="
+        background:#1a0000;
+        border:3px solid #660000;
+        padding:20px;
+        width:420px;
+        color:#fff;
+        text-align:center;
+        position:relative;
+    ">
+        <button onclick="closeEditFight()" style="
+            position:absolute; top:10px; right:10px;
+            background:#660000; color:#fff; border:none;
+            padding:6px 10px; cursor:pointer;
+        ">X</button>
+
+        <h2>Edit Fight</h2>
+
+        <div id="editFightContent"></div>
+
+        <button onclick="saveEditedFight()" style="margin-top:15px;background:#444;">Save Changes</button>
+    </div>
+</div>
+</body>
+</html>
